@@ -1,0 +1,33 @@
+{
+  "ticker": "BTC-USD",
+  "period": "2022-01-03 to 2024-06-28",
+  "horizon_days": 5,
+  "buy_and_hold_total_return_pct": -29.93,
+  "by_action": {
+    "BUY": {
+      "n": 66,
+      "avg_return_pct": -0.66,
+      "win_rate": "47.0% [35%, 59%]",
+      "n_nonov": 22,
+      "avg_ret_nonov": 1.28,
+      "wr_nonov": "50.0% [31%, 69%]"
+    },
+    "HOLD": {
+      "n": 494,
+      "avg_return_pct": 0.13,
+      "win_rate": "48.4% [44%, 53%]",
+      "n_nonov": 115,
+      "avg_ret_nonov": 0.02,
+      "wr_nonov": "53.0% [44%, 62%]"
+    },
+    "SELL": {
+      "n": 85,
+      "avg_return_pct": -0.82,
+      "win_rate": "40.0% [30%, 51%]",
+      "n_nonov": 32,
+      "avg_ret_nonov": -0.47,
+      "wr_nonov": "40.6% [26%, 58%]"
+    }
+  },
+  "significance": "[Not distinguishable from noise]"
+}

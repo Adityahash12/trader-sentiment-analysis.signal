@@ -1,0 +1,33 @@
+{
+  "ticker": "AAPL",
+  "period": "2022-01-03 to 2024-06-28",
+  "horizon_days": 5,
+  "buy_and_hold_total_return_pct": -22.93,
+  "by_action": {
+    "BUY": {
+      "n": 86,
+      "avg_return_pct": -0.54,
+      "win_rate": "45.3% [35%, 56%]",
+      "n_nonov": 31,
+      "avg_ret_nonov": -1.07,
+      "wr_nonov": "45.2% [29%, 62%]"
+    },
+    "HOLD": {
+      "n": 507,
+      "avg_return_pct": -0.14,
+      "win_rate": "46.7% [42%, 51%]",
+      "n_nonov": 116,
+      "avg_ret_nonov": -0.17,
+      "wr_nonov": "44.0% [35%, 53%]"
+    },
+    "SELL": {
+      "n": 52,
+      "avg_return_pct": 0.4,
+      "win_rate": "61.5% [48%, 74%]",
+      "n_nonov": 19,
+      "avg_ret_nonov": 1.0,
+      "wr_nonov": "84.2% [62%, 94%]"
+    }
+  },
+  "significance": "[Statistically significant, 95% CI: -3.94% to -0.04%]"
+}
