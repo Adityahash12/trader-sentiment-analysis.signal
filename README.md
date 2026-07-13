@@ -8,7 +8,7 @@ A rule-based trading signal generator that combines sentiment analysis, technica
 2. **Signal Engine** — Combines sentiment, RSI, and trend into a point-based BUY/HOLD/SELL signal with confidence scoring. *(The forecast component was removed after ablation testing showed it actively degraded signal quality — see FINDINGS.md.)*
 3. **Backtest Framework** — Evaluates signal quality against forward returns with non-overlapping windows, bootstrap significance testing, horizon sweeps, walk-forward validation, and component ablation.
 4. **ML Classifier** — Trains LogisticRegression and RandomForest on the same feature set, with strict time-split (train ≤2022, test ≥2023), majority-class baseline reporting, and per-class precision/recall.
-5. **GenAI Commentary** — A local Hugging Face LLM (Qwen2.5-1.5B-Instruct) generates plain-English summaries of the signal. The LLM does **not** influence the BUY/HOLD/SELL decision — it only narrates it.
+5. **GenAI Commentary** — A local Hugging Face LLM (Qwen2.5-0.5B-Instruct) generates plain-English summaries of the signal. The LLM does **not** influence the BUY/HOLD/SELL decision — it only narrates it.
 
 ## Quick Start
 
@@ -18,7 +18,7 @@ pip install -r requirements.txt
 # Generate a signal for a ticker
 python main.py --ticker AAPL
 
-# With GenAI commentary (first run downloads ~3GB model)
+# With GenAI commentary (first run downloads ~1GB model)
 python main.py --ticker AAPL --genai
 
 # Offline mode (synthetic data, no network)
@@ -67,7 +67,7 @@ See [FINDINGS.md](FINDINGS.md) for the full experimental results and honest inte
 
 ## GenAI
 
-This project uses GenAI via a **local** Hugging Face model (`Qwen/Qwen2.5-1.5B-Instruct`). No cloud API keys are required. The model runs entirely on your machine after the initial weight download.
+This project uses GenAI via a **local** Hugging Face model (`Qwen/Qwen2.5-0.5B-Instruct`). No cloud API keys are required. The model runs entirely on your machine after the initial weight download.
 
 The GenAI layer is deliberately separated from the signal logic — the LLM generates commentary *about* the signal, it does not *produce* the signal. This keeps the system auditable.
 
@@ -75,7 +75,7 @@ The GenAI layer is deliberately separated from the signal logic — the LLM gene
 
 - Python 3.10+
 - See `requirements.txt` for dependencies
-- ~3GB disk space for the local LLM (downloaded on first `--genai` run)
+- ~1GB disk space for the local LLM (downloaded on first `--genai` run)
 
 ## Disclaimer
 
