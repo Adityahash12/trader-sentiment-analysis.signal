@@ -2,19 +2,18 @@
 genai_insights.py
 
 Optional layer that turns the already-computed, rule-based metrics into a
-plain-English commentary using Claude. The LLM is explicitly NOT the source
+plain-English commentary using a local Hugging Face LLM. The LLM is explicitly NOT the source
 of the BUY/HOLD/SELL decision — it only narrates numbers that were already
 computed deterministically in sentiment_engine.py / signal_engine.py. This
 keeps the system auditable: the decision doesn't change depending on how the
 model feels like phrasing things.
 
-Requires ANTHROPIC_API_KEY to be set. If it isn't, callers should treat this
-as optional and skip it gracefully.
+Requires `transformers` and `torch` to be installed. If they aren't, callers should treat this
+as optional and skip it gracefully. No API keys are required.
 """
 from __future__ import annotations
 
 import json
-import os
 
 
 SYSTEM_PROMPT = (
@@ -36,67 +35,78 @@ SYSTEM_PROMPT_METADATA = (
     "Ensure the output is valid, parsable JSON."
 )
 
+# Load the pipeline lazily to avoid loading the model on every import if not used
+_pipeline = None
+
+def get_pipeline():
+    global _pipeline
+    if _pipeline is None:
+        try:
+            from transformers import pipeline
+            import torch
+            # Qwen2.5-0.5B-Instruct (~1GB) fits in RAM on a MacBook Air.
+            # The 1.5B version gets offloaded to disk and takes 10+ min.
+            model_id = "Qwen/Qwen2.5-0.5B-Instruct"
+            print(f"[info] Loading local model {model_id} for GenAI insights...")
+            _pipeline = pipeline(
+                "text-generation",
+                model=model_id,
+                dtype=torch.float32,
+            )
+        except ImportError:
+            print("[warn] transformers or torch not installed.")
+            return None
+    return _pipeline
+
 def is_configured() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    """Return True only if both transformers and torch are importable."""
+    try:
+        import transformers  # noqa: F401
+        import torch  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 
 def generate_commentary(metrics: dict) -> str | None:
-    """Call Claude to narrate the metrics dict. Returns None if no API key is
-    configured or the call fails, so the rest of the pipeline never depends
+    """Call a local Hugging Face model to narrate the metrics dict. Returns None if 
+    transformers is not installed or the call fails, so the rest of the pipeline never depends
     on this succeeding."""
     if not is_configured():
+        print("[warn] transformers package not installed; skipping GenAI commentary.")
         return None
 
     try:
-        import anthropic
-    except ImportError:
-        print("[warn] anthropic package not installed; skipping GenAI commentary.")
-        return None
-
-    try:
-        client = anthropic.Anthropic()
-        message = client.messages.create(
-            model="claude-3-5-sonnet-20240620",
-            max_tokens=400,
-            system=SYSTEM_PROMPT,
-            messages=[
-                {
-                    "role": "user",
-                    "content": f"Here are the computed metrics as JSON:\n{json.dumps(metrics, indent=2, default=str)}",
-                }
-            ],
-        )
-        return "".join(block.text for block in message.content if block.type == "text").strip()
+        pipe = get_pipeline()
+        if pipe is None:
+            return None
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Here are the computed metrics as JSON:\n{json.dumps(metrics, indent=2, default=str)}"}
+        ]
+        outputs = pipe(messages, max_new_tokens=400, return_full_text=False, do_sample=False)
+        return outputs[0]["generated_text"].strip()
     except Exception as exc:  # noqa: BLE001
         print(f"[warn] GenAI commentary call failed: {exc}")
         return None
 
 def generate_cluster_metadata(summary_df_json: str) -> dict | None:
-    """Call Claude to generate structured names and implications for clusters. 
+    """Call a local Hugging Face model to generate structured names and implications for clusters. 
     Returns a dict mapping cluster ID to its metadata."""
     if not is_configured():
+        print("[warn] transformers package not installed; skipping GenAI metadata.")
         return None
 
     try:
-        import anthropic
-    except ImportError:
-        print("[warn] anthropic package not installed; skipping GenAI metadata.")
-        return None
-
-    try:
-        client = anthropic.Anthropic()
-        message = client.messages.create(
-            model="claude-3-5-sonnet-20240620",
-            max_tokens=800,
-            system=SYSTEM_PROMPT_METADATA,
-            messages=[
-                {
-                    "role": "user",
-                    "content": f"Here is the cluster summary dataframe as JSON:\n{summary_df_json}\n\nReturn strictly JSON.",
-                }
-            ],
-        )
-        response_text = "".join(block.text for block in message.content if block.type == "text").strip()
+        pipe = get_pipeline()
+        if pipe is None:
+            return None
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT_METADATA},
+            {"role": "user", "content": f"Here is the cluster summary dataframe as JSON:\n{summary_df_json}\n\nReturn strictly JSON."}
+        ]
+        outputs = pipe(messages, max_new_tokens=800, return_full_text=False, do_sample=False)
+        response_text = outputs[0]["generated_text"].strip()
         # Clean up any potential markdown wrapping
         if response_text.startswith("```json"):
             response_text = response_text[7:]

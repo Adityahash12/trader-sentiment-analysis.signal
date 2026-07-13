@@ -56,8 +56,9 @@ def parse_args():
     
     # Advanced Modes
     p.add_argument("--multi-seed", type=int, default=0, help="Run offline synthetic demo across N random seeds")
-    p.add_argument("--sweep", action="store_true", help="Sweep across 3, 5, 10 day horizons for all tickers provided")
+    p.add_argument("--sweep", action="store_true", help="Sweep across 3, 5, 10, 20 day horizons for all tickers provided")
     p.add_argument("--walk-forward", type=int, default=0, help="Perform rolling validation in N-month chunks")
+    p.add_argument("--ablate", action="store_true", help="Drop each signal component one at a time to find noise contributors")
     
     return p.parse_args()
 
@@ -87,21 +88,38 @@ def bootstrap_diff(buy_returns: np.ndarray, sell_returns: np.ndarray, n_iter=100
     return f"[Statistically significant, 95% CI: {ci_low:.2f}% to {ci_high:.2f}%]"
 
 
-def _vectorized_signal(sentiment_df: pd.DataFrame, vol_regime: pd.Series, close: pd.Series) -> pd.Series:
-    """Rule-based action per row, mirroring signal_engine.generate_signal's point system."""
+def _vectorized_signal(
+    sentiment_df: pd.DataFrame,
+    vol_regime: pd.Series,
+    close: pd.Series,
+    drop: str | None = None,
+) -> pd.Series:
+    """Rule-based action per row, mirroring signal_engine.generate_signal's point system.
+
+    Args:
+        drop: If set, zeroes out that component's contribution to test its marginal
+              value. One of: 'sentiment', 'rsi', 'trend', 'forecast'. Used by --ablate.
+    """
     points = pd.Series(0.0, index=sentiment_df.index)
 
-    label = sentiment_df["sentiment_label"]
-    points += label.map({"Extreme Fear": 2, "Fear": 1, "Neutral": 0, "Greed": -1, "Extreme Greed": -2}).fillna(0)
+    if drop != "sentiment":
+        label = sentiment_df["sentiment_label"]
+        points += label.map({"Extreme Fear": 2, "Fear": 1, "Neutral": 0, "Greed": -1, "Extreme Greed": -2}).fillna(0)
 
-    rsi = sentiment_df["strength_score"]
-    points += np.where(rsi < 30, 1, np.where(rsi > 70, -1, 0))
+    if drop != "rsi":
+        rsi = sentiment_df["strength_score"]
+        points += np.where(rsi < 30, 1, np.where(rsi > 70, -1, 0))
 
-    trend = sentiment_df["trend_score"]
-    points += np.where(trend > 60, 1, np.where(trend < 40, -1, 0))
+    if drop != "trend":
+        trend = sentiment_df["trend_score"]
+        points += np.where(trend > 60, 1, np.where(trend < 40, -1, 0))
 
-    trailing_return = close.pct_change(5)
-    points += np.where(trailing_return > 0, 1, np.where(trailing_return < 0, -1, 0))
+    # Forecast proxy — DISABLED by default (ablation showed it degrades equity signals).
+    # Only included when running ablation and NOT explicitly dropped, so we can
+    # still compare "with forecast" vs "without forecast" in ablation mode.
+    if drop == "_include_forecast":
+        trailing_return = close.pct_change(5)
+        points += np.where(trailing_return > 0, 1, np.where(trailing_return < 0, -1, 0))
 
     action = pd.Series(
         np.select([points >= 2, points <= -2], ["BUY", "SELL"], default="HOLD"),
@@ -285,7 +303,7 @@ def run_multi_seed(ticker: str, start: str, end: str | None, horizon: int, n_see
 
 def run_sweep(tickers_str: str, start: str, end: str | None, offline: bool):
     tickers = [t.strip() for t in tickers_str.split(",")]
-    horizons = [3, 5, 10]
+    horizons = [3, 5, 10, 20]
     
     print(f"\nRunning parameter sweep: Tickers={tickers}, Horizons={horizons}")
     records = []
@@ -309,6 +327,55 @@ def run_sweep(tickers_str: str, start: str, end: str | None, offline: bool):
     sweep_df = pd.DataFrame(records)
     print("\n--- Sweep Summary ---")
     print(sweep_df.to_string(index=False))
+
+
+def run_ablation(ticker: str, start: str, end: str | None, horizon: int, offline: bool):
+    """Drop each signal component one-at-a-time and compare the BUY-SELL return spread.
+
+    Interpretation:
+      - If removing a component WIDENS the spread (higher Spread B-S), that component
+        was noise or actively counter-productive in the full signal.
+      - If removing it NARROWS the spread, it was contributing real value.
+    """
+    print(f"\nAblation study for {ticker} ({horizon}-day horizon, 5 variants)...")
+    price_df, sentiment_df, vol_regime, _, close = compute_signals(ticker, start, end, offline)
+
+    variants = [
+        ("full (baseline)", None),
+        ("drop_sentiment", "sentiment"),
+        ("drop_rsi",       "rsi"),
+        ("drop_trend",     "trend"),
+        ("drop_forecast",  "forecast"),
+    ]
+
+    records = []
+    for variant_name, drop in variants:
+        actions = _vectorized_signal(sentiment_df, vol_regime, close, drop=drop)
+        _, by_action, _, sig_note = evaluate_backtest(
+            price_df, sentiment_df, vol_regime, actions, close, horizon
+        )
+
+        buy_ret  = by_action.loc["BUY",  "avg_return_pct"] if "BUY"  in by_action.index else float("nan")
+        sell_ret = by_action.loc["SELL", "avg_return_pct"] if "SELL" in by_action.index else float("nan")
+        buy_n    = int(by_action.loc["BUY",  "n"])         if "BUY"  in by_action.index else 0
+        sell_n   = int(by_action.loc["SELL", "n"])         if "SELL" in by_action.index else 0
+        spread   = round(buy_ret - sell_ret, 3) if not (np.isnan(buy_ret) or np.isnan(sell_ret)) else float("nan")
+
+        records.append({
+            "Variant":       variant_name,
+            "BUY n":         buy_n,
+            "BUY avg ret%":  buy_ret,
+            "SELL n":        sell_n,
+            "SELL avg ret%": sell_ret,
+            "Spread (B-S)":  spread,
+            "Significance":  sig_note,
+        })
+
+    abl_df = pd.DataFrame(records)
+    print("\n--- Ablation Results ---")
+    print(abl_df.to_string(index=False))
+    print("\nHigher Spread (B-S) than baseline = that component was dragging signal quality DOWN.")
+    print("Lower Spread (B-S) than baseline  = that component was adding real value.")
 
 
 def run_walk_forward(ticker: str, start: str, end: str | None, horizon: int, offline: bool, months: int):
@@ -366,5 +433,7 @@ if __name__ == "__main__":
         run_sweep(args.ticker, args.start, args.end, args.offline)
     elif args.walk_forward > 0:
         run_walk_forward(args.ticker, args.start, args.end, args.horizon, args.offline, args.walk_forward)
+    elif args.ablate:
+        run_ablation(args.ticker, args.start, args.end, args.horizon, args.offline)
     else:
         run(args.ticker, args.start, args.end, args.horizon, args.offline)

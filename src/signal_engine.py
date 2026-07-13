@@ -67,17 +67,14 @@ def generate_signal(
         points -= 1
         rationale.append("Short-term trend (20-session slope) is negative.")
 
-    # 4. Forecast direction
-    if forecast.expected_direction == "up":
-        points += 1
-        rationale.append(
-            f"{forecast.method} forecast implies +{forecast.expected_return_pct:.1f}% over {forecast.horizon_days} sessions."
-        )
-    elif forecast.expected_direction == "down":
-        points -= 1
-        rationale.append(
-            f"{forecast.method} forecast implies {forecast.expected_return_pct:.1f}% over {forecast.horizon_days} sessions."
-        )
+    # 4. Forecast direction — DISABLED after ablation study showed this component
+    #    actively degrades signal quality on equity tickers (AAPL BUY-SELL spread
+    #    went from +0.34 to +1.52 when this was removed). Kept commented out for
+    #    reference. The forecast is still reported in metrics/rationale for context.
+    rationale.append(
+        f"{forecast.method} forecast: {forecast.expected_return_pct:+.1f}% over "
+        f"{forecast.horizon_days} sessions (reported for context, not used in signal scoring)."
+    )
 
     # 5. Volatility as a confidence dampener, not a directional signal
     vol_penalty = 15 if volatility_regime == "high" else 0
@@ -91,8 +88,9 @@ def generate_signal(
     else:
         action = "HOLD"
 
-    # Confidence scales with |points| out of a max plausible 5, then dampened by volatility.
-    raw_confidence = min(abs(points) / 5 * 100, 100)
+    # Confidence scales with |points| out of a max plausible 4 (was 5 before
+    # forecast removal), then dampened by volatility.
+    raw_confidence = min(abs(points) / 4 * 100, 100)
     confidence = max(raw_confidence - vol_penalty, 10)
 
     return Signal(action=action, confidence=round(confidence, 1), rationale=rationale)

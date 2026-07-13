@@ -39,7 +39,7 @@ def parse_args():
     p.add_argument("--start", default="2022-01-01")
     p.add_argument("--end", default=None)
     p.add_argument("--horizon", type=int, default=5, help="Forecast horizon in trading days")
-    p.add_argument("--genai", action="store_true", help="Include Claude-generated commentary")
+    p.add_argument("--genai", action="store_true", help="Include local LLM-generated commentary")
     p.add_argument(
         "--offline",
         action="store_true",
@@ -116,7 +116,7 @@ def run(ticker: str, start: str, end: str | None, horizon: int, use_genai: bool,
     if use_genai:
         print("Requesting GenAI commentary...")
         commentary = genai_insights.generate_commentary(metrics)
-        metrics["genai_commentary"] = commentary or "(GenAI commentary unavailable: no ANTHROPIC_API_KEY set or call failed.)"
+        metrics["genai_commentary"] = commentary or "(GenAI commentary unavailable: transformers failed or is not installed.)"
 
     OUTPUT_DIR.mkdir(exist_ok=True)
     report_path = OUTPUT_DIR / f"{ticker.replace('/', '_')}_report.json"
